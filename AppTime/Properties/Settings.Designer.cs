@@ -70,5 +70,17 @@ namespace AppTime.Properties {
                 this["ManagePassword"] = value;
             }
         }
+        
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("10000")]
+        public int CaptureIntervalMs {
+            get {
+                return ((int)(this["CaptureIntervalMs"]));
+            }
+            set {
+                this["CaptureIntervalMs"] = value;
+            }
+        }
     }
 }

@@ -68,6 +68,19 @@
 5. **内存控制**：限制同时保存的录屏缓冲数（≤2），防止 ffmpeg 保存慢时内存积压；
 6. **依赖修复**：Newtonsoft.Json 从 12.0.3 升级到 13.0.2，与 packages.config 保持一致，可直接还原编译。
 
+### 截屏开销优化（2025-12）
+
+原实现是**每秒一次全屏 GDI 截屏**（`Graphics.CopyFromScreen`）**+ 一次 JPEG 编码**，离开状态下还额外每秒截一次判断"画面是否恢复"。这个频率对"记录用了什么程序"远超所需，而且 `CopyFromScreen` 会打断 DWM 的 DirectFlip，对全屏游戏是持续性的帧时间干扰。
+
+本次改动：
+
+7. **采样间隔 1 秒 → 10 秒（可配置）**：`IntervalMs` 改为读取 `Settings.CaptureIntervalMs`（默认 `10000`）。截屏与 JPEG 编码开销降一个数量级，10 分钟一段视频从 600 帧降到 60 帧。修改 `user.config` 里的 `CaptureIntervalMs` 即可调整，无需重新编译（Recorder.cs）；
+8. **离开状态不再每秒截屏**：原来判定离开后仍每秒 `GetScreenSafe()` 探测画面是否恢复，改为每 30 秒一次（`AwayProbeSeconds`）。待机/锁屏时几乎不再碰 GPU；
+9. **真全屏独占时跳过截屏**：新增 `WinApi.IsD3DFullScreen()`，通过 `SHQueryUserNotificationState` 检测 `QUNS_RUNNING_D3D_FULL_SCREEN`。全屏独占游戏运行时直接跳过截屏（缓冲积压超过打包周期会先落盘再跳过），避免打断 DirectFlip 造成掉帧；
+10. **为什么不改用 DXGI Desktop Duplication**：Desktop Duplication 同样需要 DWM 保留一份合成副本，**一样会禁用 DirectFlip**，对"减少游戏干扰"这个目标收益不确定，反而引入 COM 生命周期和 AccessLost 重连的复杂度。第 7+9 条（降频 + 全屏跳过）已经覆盖了核心问题。无边框窗口化全屏不会触发 `QUNS_RUNNING_D3D_FULL_SCREEN`，那种情况靠第 7 条的降频控制开销。
+
+> 说明：以上改动在 .NET SDK 9 下 `dotnet build` 会因旧式 `.resx`（含 Icon/Color 非字符串资源）报 MSB3822/MSB3823，这是 SDK 构建 .NET Framework 项目的已知问题，与代码无关；请用 Visual Studio 2022 打开 `AppTime.sln` 编译。
+
 > 隐私说明：本仓库已移除运行时数据（data.db、images/、icons/），程序启动时会自动重建数据库。
 
 

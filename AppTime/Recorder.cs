@@ -28,9 +28,12 @@ namespace AppTime
         }
 
         /// <summary>
-        /// 统计周期。
+        /// 统计/截屏周期（毫秒）。默认 10 秒一帧——足够还原"这段时间在用什么"，
+        /// 截屏与 JPEG 编码开销比原来的 1 秒一帧少 10 倍。可在设置里调整。
         /// </summary>
-        public int IntervalMs = 1000;
+        public int IntervalMs = Settings.Default.CaptureIntervalMs > 0
+            ? Settings.Default.CaptureIntervalMs
+            : 10000;
         public void Start()
         { 
             new Thread(RecorderThreadProc) { IsBackground = true }.Start();
@@ -260,6 +263,13 @@ namespace AppTime
         const int AwayIdleSeconds = 5 * 60;
 
         /// <summary>
+        /// 离开状态下的画面探测间隔（秒）。
+        /// 原来每秒都截一次全屏来判断"画面是否恢复"，纯浪费；
+        /// 30 秒一次足以识别"看视频"这类无输入但画面在动的场景。
+        /// </summary>
+        const int AwayProbeSeconds = 30;
+
+        /// <summary>
         /// 系统最后输入距现在多少秒。
         /// </summary>
         static int GetIdleSeconds()
@@ -310,6 +320,8 @@ namespace AppTime
             var awayStart = DateTime.Now;
             var awayReason = 0; // 0=无输入 1=锁屏
             var now = DateTime.Now;
+            // 离开状态下下一次允许做画面探测的时刻，避免每秒都截全屏
+            var nextAwayProbe = DateTime.MinValue;
             while (true)
             {
                 try
@@ -365,8 +377,10 @@ namespace AppTime
                             awayStart, now
                         );
                     }
-                    else
+                    else if (now >= nextAwayProbe)
                     {
+                        // 离开期间不必每秒截屏，降为 30 秒一次，足够判断画面是否恢复
+                        nextAwayProbe = now.AddSeconds(AwayProbeSeconds);
                         using var probe = GetScreenSafe();
                         // 锁屏/黑屏时截屏为 null：视为仍在离开，不能当成画面变化误判恢复（否则会反复进出产生大量碎片记录）
                         if (probe != null && !IsScreenStatic(probe))
@@ -492,6 +506,17 @@ namespace AppTime
 
             if (Settings.Default.RecordScreenDays == 0)
             {
+                return;
+            }
+
+            // 真全屏独占时跳过 GDI 截屏：CopyFromScreen 会打断 DirectFlip，直接表现为游戏掉帧。
+            // 若缓冲已积压超过一个打包周期，先落盘，避免恢复后时间跨度异常。
+            if (WinApi.IsD3DFullScreen())
+            {
+                if (buffer != null && (now - buffer.StartTime).TotalSeconds >= 10 * 60)
+                {
+                    FlushScreenBuffer();
+                }
                 return;
             }
 

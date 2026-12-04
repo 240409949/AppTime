@@ -1182,6 +1182,41 @@ public class WinApi
         return false;
     }
 
+    public enum QUERY_USER_NOTIFICATION_STATE
+    {
+        QUNS_NOT_PRESENT = 1,
+        QUNS_BUSY = 2,
+        QUNS_RUNNING_D3D_FULL_SCREEN = 3,
+        QUNS_PRESENTATION_MODE = 4,
+        QUNS_ACCEPTS_NOTIFICATIONS = 5,
+        QUNS_QUIET_TIME = 6,
+        QUNS_APP = 7,
+    }
+
+    [DllImport("shell32.dll")]
+    public static extern int SHQueryUserNotificationState(out QUERY_USER_NOTIFICATION_STATE state);
+
+    /// <summary>
+    /// 当前是否处于 D3D 全屏独占（真全屏游戏）。
+    /// 全屏独占时做 GDI 截屏会打断 DirectFlip，直接表现为游戏掉帧，所以要跳过。
+    /// 注意：无边框窗口化全屏不会返回这个状态，那种情况靠降低采样频率来控制开销。
+    /// </summary>
+    public static bool IsD3DFullScreen()
+    {
+        try
+        {
+            if (SHQueryUserNotificationState(out var state) == 0)
+            {
+                return state == QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN;
+            }
+        }
+        catch
+        {
+            // 查询失败时按"非全屏"处理，保证录制功能不中断
+        }
+        return false;
+    }
+
 
     [DllImport("gdi32.dll")]
     public static extern int SetStretchBltMode(IntPtr hdc, StretchBltMode iStretchMode);
